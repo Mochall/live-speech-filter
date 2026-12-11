@@ -1,26 +1,26 @@
 {
  "format": 1,
  "lite": {
-  "version": "0.10.4",
-  "notes": "“过滤”页加了“看图”按钮：KOOK 怎么选设备、抖音直播伴侣怎么设置，都有截图。\n开播前检查里 KOOK 或直播伴侣设置不对时，也可以直接看图改。",
-  "page": "https://github.com/Mochall/live-speech-filter/releases/tag/v0.10.4",
-  "file": "LiveSpeechFilter-0.10.4-NoModel-Windows-x64.exe",
-  "size": 16154225,
-  "sha256": "0A464D12CD5EE6CA16977D7CA47388C0EC2BAA95B3136E87181501C13BCA3F34",
+  "version": "0.10.5",
+  "notes": "修复国内网络收不到更新提示：版本信息改为先从 Gitee 发布附件读取。\n0.10.4 的“看图”按钮（KOOK 选设备、抖音直播伴侣设置）也在这一版里。",
+  "page": "https://github.com/Mochall/live-speech-filter/releases/tag/v0.10.5",
+  "file": "LiveSpeechFilter-0.10.5-NoModel-Windows-x64.exe",
+  "size": 16154714,
+  "sha256": "B55939B7448E802889440221F5AAD2C2D659C2180D68F048582B50FA2C79502A",
   "urls": [
-   "https://gitee.com/mochall/live-speech-filter/releases/download/v0.10.4/LiveSpeechFilter-0.10.4-NoModel-Windows-x64.exe",
-   "https://github.com/Mochall/live-speech-filter/releases/download/v0.10.4/LiveSpeechFilter-0.10.4-NoModel-Windows-x64.exe"
+   "https://gitee.com/mochall/live-speech-filter/releases/download/v0.10.5/LiveSpeechFilter-0.10.5-NoModel-Windows-x64.exe",
+   "https://github.com/Mochall/live-speech-filter/releases/download/v0.10.5/LiveSpeechFilter-0.10.5-NoModel-Windows-x64.exe"
   ]
  },
  "plugin": {
-  "version": "0.10.4",
-  "notes": "KOOK 一键采集：设置页检查里点“一键采集 KOOK”就建好采集并加上消音滤镜。\nKOOK 选设备、抖音直播伴侣的设置可以点“看图怎么改”看截图；伴侣模式下有程序往 CABLE Input 放声音时提醒。",
-  "page": "https://github.com/Mochall/live-speech-filter/releases/tag/v0.10.4",
-  "file": "LiveSpeechFilter-OBS-Plugin-0.10.4-Windows-x64.exe",
-  "size": 147657754,
-  "sha256": "C5AF72FC0F51235E050340604371B6A9B05C7D86F9D1A159FEA6947DBB5DD69A",
+  "version": "0.10.5",
+  "notes": "修复国内网络收不到更新提示：版本信息改为先从 Gitee 发布附件读取。\n0.10.4 的 KOOK 一键采集、KOOK 和抖音直播伴侣看图也在这一版里。",
+  "page": "https://github.com/Mochall/live-speech-filter/releases/tag/v0.10.5",
+  "file": "LiveSpeechFilter-OBS-Plugin-0.10.5-Windows-x64.exe",
+  "size": 147658861,
+  "sha256": "A55A70ED4851036ACBE00835EB92D6275F4CA3763C4A9659D2ECEA69292EBE7B",
   "urls": [
-   "https://github.com/Mochall/live-speech-filter/releases/download/v0.10.4/LiveSpeechFilter-OBS-Plugin-0.10.4-Windows-x64.exe"
+   "https://github.com/Mochall/live-speech-filter/releases/download/v0.10.5/LiveSpeechFilter-OBS-Plugin-0.10.5-Windows-x64.exe"
   ]
  }
 }

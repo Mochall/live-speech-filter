@@ -1,0 +1,45 @@
+From b45444becc344339052fdadf9e0de94bbc1b1f0a Mon Sep 17 00:00:00 2001
+From: "live-speech-filter (local)" <local@live-speech-filter.invalid>
+Date: Fri, 11 Dec 2026 10:54:57 -0700
+Subject: [PATCH] Update info read first from the Gitee release attachment
+ update-info/latest.json (Gitee raw redirects to raw.giteeusercontent.com,
+ which could not be reached); plugin version 0.10.5
+
+---
+ buildspec.json       | 2 +-
+ src/update-check.cpp | 6 +++++-
+ 2 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/buildspec.json b/buildspec.json
+index c69a193..0531b10 100644
+--- a/buildspec.json
++++ b/buildspec.json
+@@ -38,7 +38,7 @@
+     },
+     "name": "obs-profanity-filter",
+     "displayName": "OBS Profanity Filter",
+-    "version": "0.10.4",
++    "version": "0.10.5",
+     "author": "Mochall (based on Cloud370/obs-profanity-filter)",
+     "website": "https://github.com/Mochall/live-speech-filter",
+     "email": "y@7z.ee"
+diff --git a/src/update-check.cpp b/src/update-check.cpp
+index d6f1b21..8ad1ecb 100644
+--- a/src/update-check.cpp
++++ b/src/update-check.cpp
+@@ -77,7 +77,11 @@ QStringList InfoUrls() {
+ #ifdef LSF_UPDATE_TEST_URL
+     return {LSF_UPDATE_TEST_URL};
+ #else
+-    return {QStringLiteral("https://gitee.com/" LSF_UPDATE_GITEE_REPO "/raw/main/update/latest.json"),
++    // First: latest.json as the attachment of the fixed Gitee release "update-info" (replaced at each
++    // release). Since 2026-12 Gitee's raw files redirect to raw.giteeusercontent.com, which could not be
++    // reached (TLS failure) while attachments (foruda.gitee.com) still could.
++    return {QStringLiteral("https://gitee.com/" LSF_UPDATE_GITEE_REPO "/releases/download/update-info/latest.json"),
++            QStringLiteral("https://gitee.com/" LSF_UPDATE_GITEE_REPO "/raw/main/update/latest.json"),
+             QStringLiteral("https://raw.githubusercontent.com/" LSF_UPDATE_GITHUB_REPO "/main/update/latest.json"),
+             QStringLiteral("https://cdn.jsdelivr.net/gh/" LSF_UPDATE_GITHUB_REPO "@main/update/latest.json")};
+ #endif
+-- 
+2.55.0.windows.5
+

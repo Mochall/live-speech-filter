@@ -26,7 +26,7 @@
   #error NoObsCheck is only for test builds
 #endif
 #define PluginName "obs-profanity-filter"
-#define Version "0.10.4"
+#define Version "0.10.5"
 #ifndef WorkDir
   #define WorkDir "..\work"
 #endif

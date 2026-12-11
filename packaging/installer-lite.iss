@@ -19,7 +19,7 @@
 ; Settings, custom words, logs and downloaded models live in %APPDATA%\LiveSpeechFilter and are
 ; kept on uninstall. The uninstaller removes the "start with Windows" entry only when it points
 ; into this installation.
-#define Version "0.10.4"
+#define Version "0.10.5"
 ; WorkDir: the ignored work folder (ISCC /DWorkDir=... when building from a git worktree, which has none).
 #ifndef WorkDir
 #define WorkDir "..\work"
