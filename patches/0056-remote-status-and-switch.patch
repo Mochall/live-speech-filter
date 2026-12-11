@@ -1,0 +1,262 @@
+From cf45a0f9264ab06b3f7437b356bb9af30d8dd9b3 Mon Sep 17 00:00:00 2001
+From: "live-speech-filter (local)" <local@live-speech-filter.invalid>
+Date: Sun, 29 Nov 2026 19:53:34 -0700
+Subject: [PATCH] =?UTF-8?q?=E5=9C=BA=E6=8E=A7=E5=BC=80=E5=85=B3:=20remote?=
+ =?UTF-8?q?=5Fstatus.json=20written=20every=20second=20(state,=20warnings,?=
+ =?UTF-8?q?=20mute=20count,=20no=20words)=20and=20remote=5Fcommand.json=20?=
+ =?UTF-8?q?{id,=20enable}=20applied=20on=20the=20next=20tick;=20slow=20tic?=
+ =?UTF-8?q?k=20logged?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/plugin-config.cpp |  27 +++++++++
+ src/plugin-config.hpp |   7 +++
+ src/plugin-main.cpp   | 131 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 165 insertions(+)
+
+diff --git a/src/plugin-config.cpp b/src/plugin-config.cpp
+index 243f98a..8370a34 100644
+--- a/src/plugin-config.cpp
++++ b/src/plugin-config.cpp
+@@ -2067,6 +2067,33 @@ void FreeGlobalConfig() {
+     }
+ }
+ 
++void ConfigDialog::SyncGlobalEnable(bool on) {
++    if (chkGlobalEnable->isChecked() != on) chkGlobalEnable->setChecked(on);
++}
++
++void SetGlobalEnableFromRemote(bool on) {
++    GlobalConfig *cfg = GetGlobalConfig();
++    if (!cfg) return;
++    bool changed;
++    {
++        lock_guard<std::mutex> lock(cfg->mutex);
++        changed = cfg->global_enable != on;
++        cfg->global_enable = on;
++    }
++    if (changed) cfg->Save();
++    if (g_dialog) g_dialog->SyncGlobalEnable(on);
++    blog(LOG_INFO, "[语音消音] 外部开关：%s语音消音%s", on ? "开启" : "关闭", changed ? "" : "（本来就是）");
++}
++
++std::string AudioEffectName(int effect) {
++    if (effect == 0) return "哔声";
++    if (effect == 1) return "静音";
++    if (effect == 3) return "电报音效";
++    if (effect >= kReplacementSoundBase && effect < kReplacementSoundBase + kReplacementSoundCount)
++        return kReplacementSounds[effect - kReplacementSoundBase].name;
++    return "静音";
++}
++
+ void OpenGlobalConfigDialog() {
+     if (!g_dialog) {
+         g_dialog = new ConfigDialog(nullptr); // Parent is null for top-level
+diff --git a/src/plugin-config.hpp b/src/plugin-config.hpp
+index 2d069ea..2ed4f33 100644
+--- a/src/plugin-config.hpp
++++ b/src/plugin-config.hpp
+@@ -142,6 +142,7 @@ public:
+     ConfigDialog(QWidget *parent = nullptr);
+     ~ConfigDialog();
+     void LoadToUI();
++    void SyncGlobalEnable(bool on); // the 场控台 switch changed it (keeps OK from undoing it)
+ 
+ private slots:
+     void editCustomWords();
+@@ -237,5 +238,11 @@ void SetGlobalConfigModule(obs_module_t *module);
+ void OpenGlobalConfigDialog();
+ void FreeConfigDialog();
+ 
++// Remote switch (vtube 场控台 and other local programs): the same change as the settings
++// dialog's "启用语音消音" + OK. Saves the config and updates an open dialog. Main thread only.
++void SetGlobalEnableFromRemote(bool on);
++// Name of the replacement sound, for the status file ("静音", "鸟语", ...).
++std::string AudioEffectName(int effect);
++
+ // Function implemented in plugin-main.cpp
+ void UpdateVideoDelayFiltersState();
+diff --git a/src/plugin-main.cpp b/src/plugin-main.cpp
+index 0ac521c..d85e9c3 100644
+--- a/src/plugin-main.cpp
++++ b/src/plugin-main.cpp
+@@ -9,6 +9,7 @@
+ #include "video-delay.hpp"
+ #include "companion-audio.hpp"
+ #include "streaming-apps.hpp"
++#include "censor-engine.hpp"
+ #include <util/config-file.h>
+ #include <QMainWindow>
+ #include <QStatusBar>
+@@ -16,7 +17,15 @@
+ #include <QTimer>
+ #include <QCoreApplication>
+ #include <QPointer>
++#include <QDir>
++#include <QFile>
++#include <QFileInfo>
++#include <QJsonArray>
++#include <QJsonDocument>
++#include <QJsonObject>
++#include <QSaveFile>
+ #include <cstring>
++#include <ctime>
+ #include <util/platform.h>
+ 
+ #include <QMouseEvent>
+@@ -98,6 +107,114 @@ private:
+ static QPointer<StatusLabel> filter_warning;
+ static QPointer<QTimer> filter_warning_timer;
+ 
++// Remote status and switch for local programs (the vtube 场控台). No network port: once a
++// second the plugin writes remote_status.json into its config folder (atomic replace) and
++// applies remote_command.json there if it exists ({"id": "...", "enable": true|false}),
++// then deletes it. Only the on/off switch is remote; everything else stays in the dialog.
++static QString remote_file(const char *name) {
++    char *p = obs_module_config_path(name);
++    QString s = p ? QString::fromUtf8(p) : QString();
++    bfree(p);
++    return s;
++}
++
++static QString remote_last_id, remote_last_result;
++
++static void remote_apply_command() {
++    const QString path = remote_file("remote_command.json");
++    if (path.isEmpty() || !QFileInfo::exists(path)) return;
++    QFile f(path);
++    QByteArray body;
++    if (f.open(QIODevice::ReadOnly)) {
++        body = f.read(4096);
++        f.close();
++    }
++    QFile::remove(path);
++    const QJsonObject o = QJsonDocument::fromJson(body).object();
++    remote_last_id = o.value("id").toString().left(64);
++    if (!o.value("enable").isBool()) {
++        remote_last_result = "命令看不懂，没有执行";
++        blog(LOG_WARNING, "[语音消音] 外部命令看不懂：%s", body.left(200).constData());
++        return;
++    }
++    const bool on = o.value("enable").toBool();
++    SetGlobalEnableFromRemote(on);
++    UpdateVideoDelayFiltersState();
++    remote_last_result = on ? "已开启" : "已关闭";
++}
++
++static void remote_write_status(const std::vector<StatusItem> &items, const std::string &latency,
++                                const QString &main, const QString &new_version) {
++    const QString path = remote_file("remote_status.json");
++    if (path.isEmpty()) return;
++    GlobalConfig *cfg = GetGlobalConfig();
++    bool enabled = false, companion = false, remote = false;
++    int effect = 1;
++    double delay = 0;
++    if (cfg) {
++        std::lock_guard<std::mutex> lock(cfg->mutex);
++        enabled = cfg->global_enable;
++        effect = cfg->audio_effect;
++        delay = cfg->delay_seconds;
++        companion = cfg->companion_mode;
++        remote = cfg->companion_remote;
++    }
++    const auto model = ProfanityFilter::GetGlobalModelStatus();
++    QJsonObject o;
++    o["version"] = LSF_PLUGIN_VERSION;
++    o["updated"] = (double)std::time(nullptr);
++    o["pid"] = (double)GetCurrentProcessId();
++    o["enabled"] = enabled;
++    o["model_ok"] = model.first;
++    o["model_text"] = QString::fromStdString(model.second);
++    o["effect"] = effect;
++    o["effect_name"] = QString::fromStdString(AudioEffectName(effect));
++    o["delay_seconds"] = delay;
++    o["mode"] = companion ? (remote ? "dual_pc" : "companion") : "direct";
++    o["latency"] = QString::fromStdString(latency);
++    o["headline"] = main;
++    o["new_version"] = new_version;
++    o["streaming"] = obs_frontend_streaming_active();
++    o["recording"] = obs_frontend_recording_active();
++    o["virtualcam"] = obs_frontend_virtualcam_active();
++    QJsonArray list;
++    for (auto &it : items) {
++        QJsonObject w;
++        w["level"] = it.level == WARN_LEAK ? "leak" : it.level == WARN_BROKEN ? "broken" : "notice";
++        w["text"] = QString::fromStdString(it.text);
++        list.append(w);
++    }
++    o["warnings"] = list;
++    // Mutes this OBS run: how many and when the last was, not the words.
++    const auto hits = censor::RecentHits();
++    o["hits"] = (double)hits.size();
++    o["last_hit_ms"] = hits.empty() ? 0.0 : (double)hits.back().unix_ms;
++    o["last_hit_source"] = hits.empty() ? QString() : QString::fromStdString(hits.back().source);
++    o["command_id"] = remote_last_id;
++    o["command_result"] = remote_last_result;
++
++    QDir().mkpath(QFileInfo(path).absolutePath());
++    QSaveFile f(path);
++    if (!f.open(QIODevice::WriteOnly)) return;
++    f.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
++    f.commit();
++}
++
++static void remote_mark_stopped() {
++    const QString path = remote_file("remote_status.json");
++    if (path.isEmpty() || !QFileInfo::exists(path)) return;
++    QFile f(path);
++    if (!f.open(QIODevice::ReadOnly)) return;
++    QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
++    f.close();
++    o["stopped"] = true;
++    o["updated"] = (double)std::time(nullptr);
++    QSaveFile out(path);
++    if (!out.open(QIODevice::WriteOnly)) return;
++    out.write(QJsonDocument(o).toJson(QJsonDocument::Compact));
++    out.commit();
++}
++
+ static void start_filter_warning() {
+     if (filter_warning) return;
+     auto *window = static_cast<QMainWindow *>(obs_frontend_get_main_window());
+@@ -108,7 +225,11 @@ static void start_filter_warning() {
+     window->statusBar()->addPermanentWidget(filter_warning, 1);
+     filter_warning_timer = new QTimer(filter_warning);
+     QObject::connect(filter_warning_timer, &QTimer::timeout, filter_warning, [] {
++        uint64_t T0 = os_gettime_ns();
++        remote_apply_command();
++        uint64_t T1 = os_gettime_ns();
+         UpdateVideoDelayFiltersState();
++        uint64_t T2 = os_gettime_ns();
+         auto status = ProfanityFilter::GetGlobalModelStatus();
+         std::vector<StatusItem> items;
+         {
+@@ -171,6 +292,15 @@ static void start_filter_warning() {
+             blog(LOG_INFO, "[语音消音] %s", full.c_str());
+             last_message = full;
+         }
++        uint64_t T3 = os_gettime_ns();
++        remote_write_status(items, latency, main, new_version);
++        uint64_t T4 = os_gettime_ns();
++        // One tick runs on the UI thread; log the slow ones (a 16 s stall was seen once in a test
++        // run and not reproduced, see patches/README 0056).
++        if (T4 - T0 > 500000000ULL)
++            blog(LOG_WARNING, "[语音消音] 状态刷新用时过长（毫秒）：外部命令 %llu，检查来源 %llu，汇总 %llu，写状态文件 %llu",
++                 (unsigned long long)((T1 - T0) / 1000000), (unsigned long long)((T2 - T1) / 1000000),
++                 (unsigned long long)((T3 - T2) / 1000000), (unsigned long long)((T4 - T3) / 1000000));
+     });
+     filter_warning_timer->start(1000);
+ }
+@@ -329,6 +459,7 @@ static void frontend_event(enum obs_frontend_event event, void *) {
+     if (event == OBS_FRONTEND_EVENT_EXIT) {
+         obs_exiting = true;
+         if (filter_warning_timer) filter_warning_timer->stop();
++        remote_mark_stopped();
+         return;
+     }
+     if (event == OBS_FRONTEND_EVENT_FINISHED_LOADING) {
+-- 
+2.55.0.windows.5
+

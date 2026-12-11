@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(live-speech-filter-lite VERSION 0.10.3 LANGUAGES C CXX RC)
+project(live-speech-filter-lite VERSION 0.10.4 LANGUAGES C CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -100,7 +100,7 @@ add_executable(LiveSpeechFilter WIN32
   "${UPSTREAM}/src/companion-audio.cpp"
   "${UPSTREAM}/src/streaming-apps.cpp"
   "${UPSTREAM}/src/update-check.cpp")
-target_sources(LiveSpeechFilter PRIVATE resources/icons.qrc resources/app.rc)
+target_sources(LiveSpeechFilter PRIVATE resources/icons.qrc resources/help.qrc resources/app.rc)
 set_source_files_properties(resources/app.rc PROPERTIES COMPILE_DEFINITIONS
   "LSF_VERSION_COMMA=${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},0;LSF_VERSION_STR=\"${PROJECT_VERSION}\"")
 target_compile_definitions(LiveSpeechFilter PRIVATE LSF_VERSION="${PROJECT_VERSION}")

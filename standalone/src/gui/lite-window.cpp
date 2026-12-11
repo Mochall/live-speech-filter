@@ -588,7 +588,14 @@ QWidget *LiteWindow::BuildFilterPage() {
     oh->addWidget(output_);
     oh->addStretch();
     ov->addLayout(oh);
-    ov->addWidget(ui::Help("推流软件的麦克风只选“" + CableRecordingName() + "”，并关闭系统声音采集。"));
+    auto *hintRow = new QHBoxLayout;
+    hintRow->setSpacing(8);
+    hintRow->addWidget(ui::Help("推流软件的麦克风只选“" + CableRecordingName() + "”，并关闭系统声音采集。"), 1);
+    auto *mateHelp = ui::Pill("看图：直播伴侣怎么设置", "sec", "s");
+    mateHelp->setCursor(Qt::PointingHandCursor);
+    hintRow->addWidget(mateHelp, 0, Qt::AlignVCenter);
+    ov->addLayout(hintRow);
+    connect(mateHelp, &QPushButton::clicked, this, [this] { ShowSetupHelp("douyin"); });
     body->addWidget(outFrame);
     connect(output_, &QComboBox::currentIndexChanged, this, [this] { SaveConfig(); UpdateChecks(); });
     p.body->addWidget(card);
@@ -1707,6 +1714,122 @@ void LiteWindow::RebuildWordList() {
 
 // ============================================================================= programs
 
+// Picture guide for the settings this program cannot make itself (0058): KOOK's devices and
+// 抖音直播伴侣's microphone / system sound. Pictures are compiled in (resources/help.qrc, the same
+// files as the OBS plugin's data/help); the OBS plugin's dialog has an extra picture step.
+void LiteWindow::ShowSetupHelp(const QString &which) {
+    const bool kook = which == "kook";
+    const int kImage = 660; // picture width; text in a step wraps at the same width
+    QDialog dialog(this);
+    dialog.setWindowTitle(kook ? "KOOK 里怎么选设备" : "抖音直播伴侣里怎么设置");
+    dialog.resize(kImage + 110, 760);
+    auto *outer = new QVBoxLayout(&dialog);
+    outer->setContentsMargins(24, 20, 24, 18);
+    outer->setSpacing(6);
+    auto *title = new QLabel(kook ? "KOOK 里怎么选设备" : "抖音直播伴侣里怎么设置");
+    title->setProperty("role", "h4");
+    outer->addWidget(title);
+    QLabel *intro = ui::Help(kook ? "直播消音只能过滤它自己采集到的 KOOK 声音。KOOK 的设备选错时，队友的原声会绕过过滤进直播，或者你的麦克风录不到。"
+                                  : "推流软件要从“" + CableRecordingName() + "”取过滤后的声音。直播伴侣里声音的来源选错时，原声会绕过过滤直接进直播。"
+                                    "下面两项都要在直播伴侣里设置；画面照常添加（游戏、摄像头等），直播消音不处理画面。");
+    intro->setMaximumWidth(kImage + 40);
+    outer->addWidget(intro);
+    outer->addSpacing(8);
+
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }");
+    auto *page = new QWidget;
+    auto *steps = new QVBoxLayout(page);
+    steps->setContentsMargins(0, 0, 10, 0);
+    steps->setSpacing(14);
+    auto note = [](const QString &text, const char *tone) {
+        auto *l = new QLabel(text);
+        l->setProperty("role", "note");
+        l->setProperty("tone", tone);
+        l->setWordWrap(true);
+        l->setTextFormat(Qt::RichText);
+        return l;
+    };
+    // One step: number + title, a line of explanation, the picture, then what to pick / avoid.
+    auto step = [&](int n, const QString &head, const QString &body, const QString &image, const QString &ok,
+                    const QString &bad) {
+        auto *card = new QFrame;
+        card->setObjectName("card");
+        auto *v = new QVBoxLayout(card);
+        v->setContentsMargins(18, 16, 18, 16);
+        v->setSpacing(10);
+        auto *hr = new QHBoxLayout;
+        hr->setSpacing(10);
+        auto *num = new QLabel(QString::number(n));
+        num->setProperty("icon", "note");
+        num->setStyleSheet("background:#3b63fb; color:#ffffff;");
+        hr->addWidget(num, 0, Qt::AlignVCenter);
+        auto *h = new QLabel(head);
+        h->setObjectName("cardTitle");
+        hr->addWidget(h, 1);
+        v->addLayout(hr);
+        if (!body.isEmpty()) {
+            auto *b = new QLabel(body);
+            b->setWordWrap(true);
+            b->setTextFormat(Qt::RichText);
+            b->setMaximumWidth(kImage);
+            v->addWidget(b);
+        }
+        QPixmap pix(":/help/" + image);
+        if (!image.isEmpty() && !pix.isNull()) {
+            // Sharp on scaled displays: at most kImage logical pixels wide, using real pixels.
+            const qreal dpr = dialog.devicePixelRatioF();
+            if (pix.width() > kImage * dpr) pix = pix.scaledToWidth(int(kImage * dpr), Qt::SmoothTransformation);
+            pix.setDevicePixelRatio(dpr);
+            auto *img = new QLabel;
+            img->setPixmap(pix);
+            img->setStyleSheet("border-radius: 6px;");
+            v->addWidget(img, 0, Qt::AlignLeft);
+        }
+        if (!ok.isEmpty()) v->addWidget(note("✓ " + ok, "ok"));
+        if (!bad.isEmpty()) v->addWidget(note("✗ " + bad, "bad"));
+        steps->addWidget(card);
+    };
+    QString footer;
+    if (kook) {
+        step(1, "打开 KOOK 的语音设置", "在 KOOK 里<b>点你的头像</b>，打开个人设置，左边“应用设置”下面点<b>“语音与屏幕分享”</b>。"
+             "最上面的“输入设备”和“输出设备”就是要改的两项。",
+             "kook-devices.png", {}, {});
+        step(2, "输出设备", "点开“输出设备”的列表。", "kook-output-list.png",
+             "选你戴的<b>耳机或扬声器</b>（或 Default）",
+             "带 CABLE 字样的都不要选（<b>CABLE Input</b>、CABLE In 16ch）：选了它，队友的原声会直接进推流软件，不经过过滤");
+        step(3, "输入设备", "点开“输入设备”的列表。", "kook-input-list.png",
+             "选<b>你的麦克风</b>（或 Default）",
+             "不要选 <b>CABLE Output</b>：选了它，队友听到的是直播的声音，不是你说话");
+        step(4, "回到直播消音", "“过滤”页里勾选 KOOK.exe，再点“开始过滤”。", {}, {}, {});
+        footer = "截图来自 KOOK 0.113.0，新版本的界面可能略有不同。";
+    } else {
+        const QString cable = CableRecordingName().toHtmlEscaped();
+        step(1, "麦克风", "左下点“直播设置” → 左边“音频” → 点开“主麦克风”的列表。", "companion-mic.png",
+             "选 <b>" + cable + "</b>",
+             "不要选“系统默认”或你自己的麦克风：选了真实麦克风，脏话会不经过滤进直播");
+        step(2, "系统声音", "同一页往下，“扬声器”那一栏。", "companion-speaker.png",
+             "把<b>输出音量拉到 0</b>（就是关掉系统声音）",
+             "不要开着：开着时游戏、KOOK 等电脑里的声音会不经过滤进直播");
+        footer = "设置好后，“开播前检查”会自动检查这两项。截图来自抖音直播伴侣 13.4.2，新版本的界面可能略有不同；"
+                 "直播姬、虎牙、斗鱼的设置项名字不同，同样是麦克风只选 CABLE Output、关闭系统声音。";
+    }
+    steps->addStretch();
+    scroll->setWidget(page);
+    outer->addWidget(scroll, 1);
+    auto *bottom = new QHBoxLayout;
+    bottom->setSpacing(16);
+    bottom->addWidget(ui::Help(footer), 1);
+    auto *close = ui::Pill("知道了", "acc");
+    bottom->addWidget(close, 0, Qt::AlignBottom);
+    outer->addSpacing(6);
+    outer->addLayout(bottom);
+    connect(close, &QPushButton::clicked, &dialog, &QDialog::accept);
+    dialog.exec();
+}
+
 LiteWindow::Row *LiteWindow::AddProgramRow(const QString &exe, bool checked) {
     if (exe.isEmpty()) return nullptr;
     for (auto &r : rows_)
@@ -1727,6 +1850,13 @@ LiteWindow::Row *LiteWindow::AddProgramRow(const QString &exe, bool checked) {
     r->remove = ui::Link("移除");
     r->remove->setStyleSheet("font-size:12px");
     h->addWidget(r->remove);
+    if (exe.compare("KOOK.exe", Qt::CaseInsensitive) == 0 || exe.compare("kaiheila.exe", Qt::CaseInsensitive) == 0) {
+        auto *help = ui::Pill("看图：KOOK 怎么选设备", "sec", "s");
+        help->setCursor(Qt::PointingHandCursor);
+        h->addSpacing(6);
+        h->addWidget(help);
+        connect(help, &QPushButton::clicked, this, [this] { ShowSetupHelp("kook"); });
+    }
     h->addStretch();
     r->state = new QLabel;
     r->state->setProperty("role", "state");
@@ -2215,10 +2345,15 @@ void LiteWindow::UpdateChecks() {
             add(Tone::Ok, gCable, "VB-CABLE 已安装并启用", "CABLE Input 只有本程序在放声音");
         else {
             QStringList names;
-            for (auto &o : others) names << Q(o);
+            bool kook = false;
+            for (auto &o : others) {
+                names << Q(o);
+                kook |= Q(o).compare("kook.exe", Qt::CaseInsensitive) == 0 || Q(o).compare("kaiheila.exe", Qt::CaseInsensitive) == 0;
+            }
             add(Tone::Bad, gCable, "别的程序也在往 CABLE Input 放声音：" + names.join("、"),
                 "这些声音会不经过滤进入直播。例如输出设成 CABLE 的 KOOK，或开着直播伴侣模式的 OBS 插件"
-                "（插件推流软件选“另一台电脑”时不用 CABLE，不冲突）。");
+                "（插件推流软件选“另一台电脑”时不用 CABLE，不冲突）。",
+                kook ? QString("看图怎么改") : QString(), kook ? std::function<void()>([this] { QTimer::singleShot(0, this, [this] { ShowSetupHelp("kook"); }); }) : std::function<void()>());
         }
     }
     CompanionAudioState q = QueryCompanionAudio();
@@ -2240,8 +2375,14 @@ void LiteWindow::UpdateChecks() {
         add(Tone::Ok, gCable, "Windows 默认播放和通信设备都不是 CABLE", "否则别的程序的声音会不经过滤进入直播");
 
     // Streaming program (直播伴侣, 直播姬, 虎牙, 斗鱼): streaming-apps.cpp
-    for (const StreamingCheck &c : StreamingAppChecks(CableRecordingName(), paths_.companion_store))
-        add(c.tone, gMate, c.title, c.detail);
+    // Check rows are rebuilt (deleteLater) while a dialog runs; the picture guide opens after the
+    // button's click handling has returned (the same crash was seen in the OBS plugin, 0057).
+    for (const StreamingCheck &c : StreamingAppChecks(CableRecordingName(), paths_.companion_store)) {
+        if (c.app == "抖音直播伴侣" && c.tone != Tone::Ok)
+            add(c.tone, gMate, c.title, c.detail, "看图怎么改", [this] { QTimer::singleShot(0, this, [this] { ShowSetupHelp("douyin"); }); });
+        else
+            add(c.tone, gMate, c.title, c.detail);
+    }
 
     // Recognition
     QString model_name;

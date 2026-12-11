@@ -1,0 +1,119 @@
+From 6090dcbdaf4d9f74cf156c410df4ed4977266da9 Mon Sep 17 00:00:00 2001
+From: "live-speech-filter (local)" <local@live-speech-filter.invalid>
+Date: Fri, 11 Dec 2026 09:00:20 -0700
+Subject: [PATCH] =?UTF-8?q?=E6=8A=96=E9=9F=B3=E7=9B=B4=E6=92=AD=E4=BC=B4?=
+ =?UTF-8?q?=E4=BE=A3=E7=9C=8B=E5=9B=BE:=20"=E7=9C=8B=E5=9B=BE=E6=80=8E?=
+ =?UTF-8?q?=E4=B9=88=E6=94=B9"=20picture=20guide=20for=20the=20companion?=
+ =?UTF-8?q?=20settings=20(=E9=87=87=E9=9B=86=20->=20OBS=20Virtual=20Camera?=
+ =?UTF-8?q?,=20=E4=B8=BB=E9=BA=A6=E5=85=8B=E9=A3=8E=20CABLE=20Output,=20?=
+ =?UTF-8?q?=E6=89=AC=E5=A3=B0=E5=99=A8=20output=20volume=200;=20images=20c?=
+ =?UTF-8?q?ompanion-*.png=20from=20data/help,=20text=20alone=20without=20t?=
+ =?UTF-8?q?hem),=20offered=20on=20a=20standing=20line=20in=20the=20compani?=
+ =?UTF-8?q?on=20section,=20after=20=E6=8A=96=E9=9F=B3=E7=9B=B4=E6=92=AD?=
+ =?UTF-8?q?=E4=BC=B4=E4=BE=A3=20findings,=20and=20as=20a=20button=20in=20t?=
+ =?UTF-8?q?he=20=E6=8E=A8=E6=B5=81=E8=BD=AF=E4=BB=B6=E8=AE=BE=E7=BD=AE?=
+ =?UTF-8?q?=E6=B8=85=E5=8D=95=20box=20that=20returns=20to=20the=20checklis?=
+ =?UTF-8?q?t;=20checklist=20step=201=20names=20=E7=9B=B4=E6=92=AD=E4=BC=B4?=
+ =?UTF-8?q?=E4=BE=A3's=20"=E9=87=87=E9=9B=86"?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/plugin-config.cpp | 41 ++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 36 insertions(+), 5 deletions(-)
+
+diff --git a/src/plugin-config.cpp b/src/plugin-config.cpp
+index f16706d..f85dff4 100644
+--- a/src/plugin-config.cpp
++++ b/src/plugin-config.cpp
+@@ -1860,10 +1860,16 @@ bool ConfigDialog::showCompanionChecklist() {
+     box.setWindowTitle("推流软件设置清单");
+     box.setIcon(QMessageBox::Information);
+     box.setText("请在推流软件（抖音直播伴侣、直播姬、虎牙、斗鱼等）里完成以下设置（插件无法替你修改）：");
+-    box.setInformativeText("① 添加“摄像头”素材，设备选 OBS Virtual Camera\n② 麦克风选 CABLE Output (VB-Audio Virtual Cable)\n③ 关闭“系统声音/桌面音频/扬声器”，不要再添加真实麦克风或程序声音\n\n否则 KOOK、麦克风等原声会绕过消音直接进入直播。\n用抖音直播伴侣、直播姬、虎牙、斗鱼时插件也会自动检查第②③项（系统声音按它上次保存的设置，虎牙和斗鱼退出时才保存）。");
++    box.setInformativeText("① 添加摄像头类素材（抖音直播伴侣里叫“采集”），设备选 OBS Virtual Camera\n② 麦克风选 CABLE Output (VB-Audio Virtual Cable)\n③ 关闭“系统声音/桌面音频/扬声器”，不要再添加真实麦克风或程序声音\n\n否则 KOOK、麦克风等原声会绕过消音直接进入直播。\n用抖音直播伴侣、直播姬、虎牙、斗鱼时插件也会自动检查第②③项（系统声音按它上次保存的设置，虎牙和斗鱼退出时才保存）。");
+     QPushButton *done = box.addButton("我已完成", QMessageBox::AcceptRole);
+     box.addButton("稍后", QMessageBox::RejectRole);
++    // Picture guide for 抖音直播伴侣 (0058); the checklist comes back after it is closed.
++    QPushButton *pictures = box.addButton("看图（抖音直播伴侣）", QMessageBox::ActionRole);
+     box.exec();
++    while (box.clickedButton() == pictures) {
++        showVoiceAppHelp("douyin");
++        box.exec();
++    }
+     bool confirmed = box.clickedButton() == done;
+     GlobalConfig *cfg = GetGlobalConfig();
+     if (cfg && confirmed) {
+@@ -2007,15 +2013,19 @@ void ConfigDialog::updateCompanionUI() {
+     }
+     // The streaming program's side (streaming-apps.cpp, shared with the standalone program).
+     for (const StreamingFinding &f : CheckStreamingApps("CABLE Output", true).items) {
++        // Picture guide for 抖音直播伴侣 (0058).
++        const std::string help = f.app == "抖音直播伴侣" ? "\x1fhelp:douyin" : "";
+         if (f.level == StreamingFinding::Bad) {
+-            text += "\n✗ " + f.title + " → " + f.detail + f.basis;
++            text += "\n✗ " + f.title + " → " + f.detail + f.basis + help;
+             ++problem_count;
+         } else if (f.level == StreamingFinding::Ok) {
+             text += "\n✓ " + f.title + "。" + f.detail + f.basis;
+         } else {
+-            text += "\n· " + f.title + "：" + f.detail + "也可以按“推流软件设置清单…”确认。";
++            text += "\n· " + f.title + "：" + f.detail + "也可以按“推流软件设置清单…”确认。" + help;
+         }
+     }
++    // The picture (step ①) cannot be checked, so the guide is always offered.
++    text += "\n· 抖音直播伴侣里的三项设置（画面、麦克风、系统声音）\x1fhelp:douyin";
+     companionProblems = problem_count;
+     lblCompanion->setText(ColorCheckLines(QString::fromStdString(text).split('\n')));
+ }
+@@ -2023,9 +2033,9 @@ void ConfigDialog::updateCompanionUI() {
+ // Picture guide for a voice program's device settings (0057). Images are optional files in
+ // the plugin's data/help folder; without them the text alone is shown.
+ void ConfigDialog::showVoiceAppHelp(const QString &app) {
+-    if (app != "kook") return;
++    if (app != "kook" && app != "douyin") return;
+     QDialog dlg(this);
+-    dlg.setWindowTitle("KOOK 里怎么选设备");
++    dlg.setWindowTitle(app == "kook" ? "KOOK 里怎么选设备" : "抖音直播伴侣里怎么设置");
+     QVBoxLayout *outer = new QVBoxLayout(&dlg);
+     QScrollArea *scroll = new QScrollArea();
+     scroll->setWidgetResizable(true);
+@@ -2057,6 +2067,7 @@ void ConfigDialog::showVoiceAppHelp(const QString &app) {
+         img->setStyleSheet("border: 1px solid #555; margin: 4px 0 10px 0;");
+         layout->addWidget(img, 0, Qt::AlignLeft);
+     };
++    if (app == "kook") {
+     addText("<b>插件只能消掉 OBS 采集到的 KOOK 声音。</b>KOOK 自己的设备选错时，"
+             "队友的原声会绕过消音进直播，或者你的麦克风录不到。");
+     addText("<b>① 在 KOOK 里点你的头像</b>，打开个人设置，左边“应用设置”下面点<b>“语音与屏幕分享”</b>。"
+@@ -2073,6 +2084,26 @@ void ConfigDialog::showVoiceAppHelp(const QString &app) {
+             "清单里点“一键采集 KOOK”，插件会新建 KOOK 的声音采集并加上消音。"
+             "OBS 是按窗口找到 KOOK 的：KOOK 只缩在右下角托盘里、没有窗口时找不到，把 KOOK 窗口打开一次（之后可以最小化）就行。");
+     addText("<span style=\"color:#9a9cab;\">截图来自 KOOK 0.113.0，新版本的界面可能略有不同。</span>");
++    } else {
++    // 抖音直播伴侣 (0058): the three settings of the companion checklist.
++    addText("<b>插件只能消掉进了 OBS 的声音。</b>直播伴侣里画面或声音的来源选错时，"
++            "原声会绕过消音直接进直播。下面三项都在直播伴侣里设置，插件改不了。");
++    addText("<b>① 画面</b>：左边点“+ 添加素材”，在“外接设备”里点<b>“采集”</b>。");
++    addImage("companion-add.png");
++    addText("“视频采集信号”选 <b>OBS Virtual Camera</b>（就是 OBS 里的画面，插件会自动启动 OBS 的虚拟摄像机）。"
++            "素材列表里只留这一个，已经加过就不用再加，也不要另外加摄像头、游戏进程或全屏。");
++    addImage("companion-camera.png");
++    addText("<b>② 麦克风</b>：左下“直播设置” → “音频” → “主麦克风”选 <b>CABLE Output (VB-Audio Virtual Cable)</b>。"
++            "<span style=\"color:#F56C6C;\">不要选“系统默认”或你自己的麦克风</span>——你的声音由 OBS 消音后经 CABLE 送过来，"
++            "选了真实麦克风，脏话会不经消音进直播。");
++    addImage("companion-mic.png");
++    addText("<b>③ 系统声音</b>：同一页“扬声器”的<b>输出音量拉到 0</b>。"
++            "<span style=\"color:#F56C6C;\">不要开着</span>——开着时游戏、KOOK 等电脑里的声音会不经消音进直播。");
++    addImage("companion-speaker.png");
++    addText("设置好后，插件会自动检查②③；①检查不到，开播前在直播伴侣的预览里看一眼画面是不是 OBS 的。");
++    addText("<span style=\"color:#9a9cab;\">截图来自抖音直播伴侣 13.4.2，新版本的界面可能略有不同。"
++            "直播姬、虎牙、斗鱼的设置项名字不同，按“推流软件设置清单”里的文字设置。</span>");
++    }
+     layout->addStretch();
+     scroll->setWidget(page);
+     outer->addWidget(scroll);
+-- 
+2.55.0.windows.5
+

@@ -1,0 +1,10 @@
+<RCC>
+  <!-- Picture guides (0058), shared with the OBS plugin: the files live in packaging/help. -->
+  <qresource prefix="/help">
+    <file alias="kook-devices.png">../../packaging/help/kook-devices.png</file>
+    <file alias="kook-output-list.png">../../packaging/help/kook-output-list.png</file>
+    <file alias="kook-input-list.png">../../packaging/help/kook-input-list.png</file>
+    <file alias="companion-mic.png">../../packaging/help/companion-mic.png</file>
+    <file alias="companion-speaker.png">../../packaging/help/companion-speaker.png</file>
+  </qresource>
+</RCC>

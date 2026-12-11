@@ -37,7 +37,9 @@ FILES = [
     'tools/export-public.py',
     'update/latest.json',  # read by the programs' update check (raw on Gitee/GitHub, branch main)
 ]
-DIRS = ['standalone', 'docs/design/app-icon', 'docs/images', 'docs/dual-pc', 'tools/tests']
+# packaging/help: picture guides (KOOK, 抖音直播伴侣; user-approved 2026-12-11), compiled into 直播消音
+# (standalone/resources/help.qrc) and copied by tools/build-plugin-payload.py.
+DIRS = ['standalone', 'packaging/help', 'docs/design/app-icon', 'docs/images', 'docs/dual-pc', 'tools/tests']
 # public-only files: source in packaging/public -> path in the export
 EXTRA = {'README.md': 'README.md', 'gitignore': '.gitignore'}
 

@@ -15,7 +15,7 @@ std::vector<StreamingCheck> StreamingAppChecks(const QString &cable, const QStri
         if (f.kind == StreamingFinding::NoApp)
             detail += QString::fromUtf8("推流软件在另一台电脑（双机推流，经采集卡）时直播消音用不上，"
                                         "请在游戏电脑的 OBS 里用语音消音插件：开播方式选“直播伴侣类推流软件”，推流软件在“另一台电脑”。");
-        out.push_back({tone, QString::fromStdString(f.title), detail});
+        out.push_back({tone, QString::fromStdString(f.title), detail, QString::fromStdString(f.app)});
     }
     return out;
 }

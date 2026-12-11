@@ -13,6 +13,7 @@ struct StreamingCheck {
     ui::Tone tone = ui::Tone::Ok; // Ok, Bad or Note
     QString title;
     QString detail;
+    QString app; // "抖音直播伴侣"; empty when no program was found
 };
 
 // cable_recording: the cable's recording endpoint as Windows shows it ("CABLE Output").

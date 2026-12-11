@@ -164,6 +164,7 @@ private:
     Row *AddProgramRow(const QString &exe, bool checked);
     void RemoveProgramRow(Row *row);
     void ShowAddProgramsDialog();
+    void ShowSetupHelp(const QString &which); // picture guide: "kook" or "douyin" (0058)
     void SetSourcesEditable(bool editable);
     void UpdateLanesHelp();
     int EffectiveLanes() const; // "自动" (0) resolved by core count

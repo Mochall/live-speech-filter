@@ -1,0 +1,437 @@
+From bb5354eb21a401cc8e7a567fe04def3ac07a6945 Mon Sep 17 00:00:00 2001
+From: "live-speech-filter (local)" <local@live-speech-filter.invalid>
+Date: Fri, 11 Dec 2026 06:05:02 -0700
+Subject: [PATCH] =?UTF-8?q?KOOK=20=E4=B8=80=E9=94=AE=E9=87=87=E9=9B=86?=
+ =?UTF-8?q?=E4=B8=8E=E7=9C=8B=E5=9B=BE=E6=94=B9=E8=AE=BE=E5=A4=87:=20check?=
+ =?UTF-8?q?list=20link=20"=E4=B8=80=E9=94=AE=E9=87=87=E9=9B=86=20KOOK"=20c?=
+ =?UTF-8?q?reates=20(or=20reuses)=20an=20application=20audio=20capture=20o?=
+ =?UTF-8?q?f=20KOOK.exe=20(priority=20=3D=20executable)=20in=20the=20curre?=
+ =?UTF-8?q?nt=20scene=20with=20the=20speech=20filter;=20"=E7=9C=8B?=
+ =?UTF-8?q?=E5=9B=BE=E6=80=8E=E4=B9=88=E6=94=B9"=20opens=20a=20picture=20g?=
+ =?UTF-8?q?uide=20to=20KOOK's=20input/output=20device=20(images=20from=20d?=
+ =?UTF-8?q?ata/help,=20text=20alone=20without=20them);=20local=20companion?=
+ =?UTF-8?q?=20mode=20flags=20programs=20playing=20into=20CABLE=20Input;=20?=
+ =?UTF-8?q?link=20actions=20run=20after=20the=20label's=20click=20handling?=
+ =?UTF-8?q?=20returns=20(a=20modal=20box=20during=20the=20checklist=20refr?=
+ =?UTF-8?q?esh=20corrupted=20the=20heap)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/plugin-config.cpp | 120 +++++++++++++++++++++++++++++----
+ src/plugin-config.hpp |   8 +++
+ src/plugin-main.cpp   | 152 +++++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 264 insertions(+), 16 deletions(-)
+
+diff --git a/src/plugin-config.cpp b/src/plugin-config.cpp
+index 8370a34..f16706d 100644
+--- a/src/plugin-config.cpp
++++ b/src/plugin-config.cpp
+@@ -41,6 +41,8 @@
+ #include <QHeaderView>
+ #include <QTimer>
+ #include <QDateTime>
++#include <QDialogButtonBox>
++#include <QFrame>
+ #ifdef _WIN32
+ #ifndef NOMINMAX
+ #define NOMINMAX
+@@ -543,14 +545,18 @@ static QString ColorCheckLines(const QStringList &lines) {
+         }
+         static const QMap<QString, QString> labels = {
+             {"add", QString::fromUtf8("加消音")}, {"mute", QString::fromUtf8("静音")},
+-            {"ignore", QString::fromUtf8("不用消音")}, {"unignore", QString::fromUtf8("恢复检查")}};
++            {"ignore", QString::fromUtf8("不用消音")}, {"unignore", QString::fromUtf8("恢复检查")},
++            {"capture", QString::fromUtf8("一键采集 %1")}, {"help", QString::fromUtf8("看图怎么改")}};
+         QString links;
+         for (const QString &a : parts) {
+             QString kind = a.section(':', 0, 0);
+             if (!labels.contains(kind)) continue;
+             QString target = a.section(':', 1);
++            QString label = labels[kind];
++            if (kind == "capture")
++                label = label.arg(QString::fromStdString(ProgramListText({target.toStdString()})));
+             links += QString("&nbsp;&nbsp;<a href=\"%1:%2\" style=\"color:%3;\">%4</a>")
+-                         .arg(kind, QString::fromLatin1(QUrl::toPercentEncoding(target)), link, labels[kind]);
++                         .arg(kind, QString::fromLatin1(QUrl::toPercentEncoding(target)), link, label);
+         }
+         QString html = QString("<div style=\"margin-top:3px;\"><span style=\"color:%1; font-weight:bold;\">%2</span> ")
+                            .arg(color, mark.toHtmlEscaped());
+@@ -737,7 +743,10 @@ ConfigDialog::ConfigDialog(QWidget *parent) : QDialog(parent) {
+     lblCompanion = new QLabel();
+     lblCompanion->setWordWrap(true);
+     lblCompanion->setTextFormat(Qt::RichText);
+-    lblCompanion->setTextInteractionFlags(Qt::TextSelectableByMouse);
++    lblCompanion->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
++    connect(lblCompanion, &QLabel::linkActivated, this, [this](const QString &link) {
++        QTimer::singleShot(0, this, [this, link] { onCheckAction(link); });
++    });
+     layoutCompanion->addWidget(lblCompanion);
+     companionDetails = new QWidget();
+     QVBoxLayout *layoutCompanionDetails = new QVBoxLayout(companionDetails);
+@@ -802,7 +811,12 @@ ConfigDialog::ConfigDialog(QWidget *parent) : QDialog(parent) {
+     lblAudioSetup->setTextFormat(Qt::RichText);
+     lblAudioSetup->setTextInteractionFlags(Qt::TextSelectableByMouse);
+     lblAudioSetup->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::LinksAccessibleByMouse);
+-    connect(lblAudioSetup, &QLabel::linkActivated, this, [this](const QString &link) { onCheckAction(link); });
++    // Run the action after the label's own mouse handling returns: actions may open a modal
++    // box, during which the checklist refresh replaces this label's text (and the text
++    // control the click is still running in), which corrupted the heap (0057).
++    connect(lblAudioSetup, &QLabel::linkActivated, this, [this](const QString &link) {
++        QTimer::singleShot(0, this, [this, link] { onCheckAction(link); });
++    });
+     layoutSources->addRow("当前场景检查：", lblAudioSetup);
+     containerLayout->addWidget(grpSources);
+ 
+@@ -1865,22 +1879,27 @@ bool ConfigDialog::showCompanionChecklist() {
+ void ConfigDialog::onCheckAction(const QString &link) {
+     QString kind = link.section(':', 0, 0);
+     std::string name = QUrl::fromPercentEncoding(link.section(':', 1).toUtf8()).toStdString();
++    // Targets that are not source names (0057).
++    if (kind == "help") {
++        showVoiceAppHelp(QString::fromStdString(name));
++        return;
++    }
++    if (kind == "capture") {
++        std::string message;
++        bool ok = CaptureVoiceApp(name, message);
++        UpdateVideoDelayFiltersState(); // refreshes the checklist
++        updateStatus();
++        if (ok) QMessageBox::information(this, "语音消音", QString::fromStdString(message));
++        else QMessageBox::warning(this, "语音消音", QString::fromStdString(message));
++        return;
++    }
+     obs_source_t *source = obs_get_source_by_name(name.c_str());
+     if (!source) {
+         QMessageBox::warning(this, "语音消音", QString("找不到音源“%1”，可能已被删除或改名。").arg(QString::fromStdString(name)));
+         return;
+     }
+     if (kind == "add") {
+-        obs_data_t *settings = obs_data_create();
+-        obs_data_set_bool(settings, "enabled", true);
+-        obs_source_t *filter = obs_source_create_private("profanity_filter", "语音消音", settings);
+-        obs_data_release(settings);
+-        if (filter) {
+-            obs_source_filter_add(source, filter);
+-            obs_source_filter_set_order(source, filter, OBS_ORDER_MOVE_TOP);
+-            obs_source_release(filter);
+-        }
+-        blog(LOG_INFO, "[语音消音] checklist: added filter to \"%s\"%s", name.c_str(), filter ? "" : " (failed)");
++        AddSpeechFilter(source);
+     } else if (kind == "mute") {
+         obs_source_set_muted(source, true);
+         blog(LOG_INFO, "[语音消音] checklist: muted \"%s\"", name.c_str());
+@@ -1975,6 +1994,16 @@ void ConfigDialog::updateCompanionUI() {
+                 text += std::string("\n· OBS 监听设备已改为 CABLE（原来是“") + prev +
+                         "”，改回 OBS 直接推流时恢复）；在 OBS 里监听的声音会改送进推流软件。";
+         }
++        // Programs playing straight into the cable reach the stream without the filter (0057).
++        auto others = OtherProgramsPlayingTo(st.cable_id);
++        if (!others.empty()) {
++            bool kook = false;
++            for (auto &o : others) kook |= o == "kook.exe" || o == "kaiheila.exe";
++            text += "\n✗ " + ProgramListText(others) +
++                    " 在往 CABLE Input 放声音，原声会不经消音进入直播 → 在它的设置里把输出设备改成耳机或扬声器" +
++                    (kook ? "\x1fhelp:kook" : "");
++            ++problem_count;
++        }
+     }
+     // The streaming program's side (streaming-apps.cpp, shared with the standalone program).
+     for (const StreamingFinding &f : CheckStreamingApps("CABLE Output", true).items) {
+@@ -1991,6 +2020,69 @@ void ConfigDialog::updateCompanionUI() {
+     lblCompanion->setText(ColorCheckLines(QString::fromStdString(text).split('\n')));
+ }
+ 
++// Picture guide for a voice program's device settings (0057). Images are optional files in
++// the plugin's data/help folder; without them the text alone is shown.
++void ConfigDialog::showVoiceAppHelp(const QString &app) {
++    if (app != "kook") return;
++    QDialog dlg(this);
++    dlg.setWindowTitle("KOOK 里怎么选设备");
++    QVBoxLayout *outer = new QVBoxLayout(&dlg);
++    QScrollArea *scroll = new QScrollArea();
++    scroll->setWidgetResizable(true);
++    scroll->setFrameShape(QFrame::NoFrame);
++    QWidget *page = new QWidget();
++    QVBoxLayout *layout = new QVBoxLayout(page);
++    auto addText = [&](const QString &html) {
++        QLabel *l = new QLabel(html);
++        l->setWordWrap(true);
++        l->setTextFormat(Qt::RichText);
++        layout->addWidget(l);
++    };
++    auto addImage = [&](const char *file) {
++        QPixmap pix;
++        if (g_module) {
++            char *path = obs_find_module_file(g_module, (std::string("help/") + file).c_str());
++            if (path) {
++                pix.load(QString::fromUtf8(path));
++                bfree(path);
++            }
++        }
++        if (pix.isNull()) {
++            blog(LOG_INFO, "[语音消音] help image help/%s not found or not readable", file);
++            return;
++        }
++        if (pix.width() > 720) pix = pix.scaledToWidth(720, Qt::SmoothTransformation);
++        QLabel *img = new QLabel();
++        img->setPixmap(pix);
++        img->setStyleSheet("border: 1px solid #555; margin: 4px 0 10px 0;");
++        layout->addWidget(img, 0, Qt::AlignLeft);
++    };
++    addText("<b>插件只能消掉 OBS 采集到的 KOOK 声音。</b>KOOK 自己的设备选错时，"
++            "队友的原声会绕过消音进直播，或者你的麦克风录不到。");
++    addText("<b>① 在 KOOK 里点你的头像</b>，打开个人设置，左边“应用设置”下面点<b>“语音与屏幕分享”</b>。"
++            "最上面的“输入设备”“输出设备”就是要看的两项。");
++    addImage("kook-devices.png");
++    addText("<b>② 输出设备</b>：选你戴的<b>耳机或扬声器</b>（或 Default）。"
++            "<span style=\"color:#F56C6C;\">不要选 CABLE Input</span>——选了它，队友的原声会直接进推流软件，不经过消音。"
++            "用直播伴侣开播时 CABLE Input 才会出现在这个列表里。");
++    addImage("kook-output-list.png");
++    addText("<b>③ 输入设备</b>：选<b>你的麦克风</b>（或 Default）。"
++            "<span style=\"color:#F56C6C;\">不要选 CABLE Output</span>——选了它，队友听到的是直播的声音，不是你说话。");
++    addImage("kook-input-list.png");
++    addText("<b>④ 回到 OBS</b>：在“语音消音设置”里，“其他人的语音来自”选“语音软件”；"
++            "清单里点“一键采集 KOOK”，插件会新建 KOOK 的声音采集并加上消音。"
++            "OBS 是按窗口找到 KOOK 的：KOOK 只缩在右下角托盘里、没有窗口时找不到，把 KOOK 窗口打开一次（之后可以最小化）就行。");
++    addText("<span style=\"color:#9a9cab;\">截图来自 KOOK 0.113.0，新版本的界面可能略有不同。</span>");
++    layout->addStretch();
++    scroll->setWidget(page);
++    outer->addWidget(scroll);
++    QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
++    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
++    outer->addWidget(buttons);
++    dlg.resize(780, 700);
++    dlg.exec();
++}
++
+ // The QR image is compiled into the DLL when the build sets SPONSOR_IMAGE (see CMakeLists.txt),
+ // so replacing a file cannot change it. Builds without it read data/sponsor-qr.png instead.
+ void ConfigDialog::showSponsorDialog() {
+diff --git a/src/plugin-config.hpp b/src/plugin-config.hpp
+index 2ed4f33..1cbd219 100644
+--- a/src/plugin-config.hpp
++++ b/src/plugin-config.hpp
+@@ -203,6 +203,7 @@ private:
+     void updateCompanionUI();
+     // A link in the checklist: add a filter, mute, or (un)mark a source as not needing one.
+     void onCheckAction(const QString &link);
++    void showVoiceAppHelp(const QString &app);
+     QCheckBox *chkDelayAuto;
+     void updateDelayUI();
+     // One-line summary under the master switch: the most serious current problem first
+@@ -246,3 +247,10 @@ std::string AudioEffectName(int effect);
+ 
+ // Function implemented in plugin-main.cpp
+ void UpdateVideoDelayFiltersState();
++// Checklist actions (0057), implemented in plugin-main.cpp. Main thread only.
++void AddSpeechFilter(obs_source_t *source);
++bool CanCaptureVoiceApp(const std::string &exe);
++// Creates (or reuses) an application audio capture of `exe` in the current scene with the
++// speech filter; `message` says what was done or why not.
++bool CaptureVoiceApp(const std::string &exe, std::string &message);
++std::string ProgramListText(const std::vector<std::string> &exes);
+diff --git a/src/plugin-main.cpp b/src/plugin-main.cpp
+index d85e9c3..5b350c6 100644
+--- a/src/plugin-main.cpp
++++ b/src/plugin-main.cpp
+@@ -551,6 +551,129 @@ static bool has_recognizing_filter(obs_source_t *source) {
+     return found;
+ }
+ 
++// One-click capture of a voice program (0057). Only KOOK for now: the window string is the
++// one OBS itself saves for KOOK's main window; priority 2 matches by executable (KOOK's
++// window class Chrome_WidgetWin_1 is "generic", so the default class priority would fall
++// back to an exact title match).
++struct VoiceCaptureTemplate {
++    const char *exe, *label, *window;
++};
++static const VoiceCaptureTemplate voice_capture_templates[] = {
++    {"kook.exe", "KOOK", "KOOK:Chrome_WidgetWin_1:KOOK.exe"},
++};
++static const VoiceCaptureTemplate *voice_capture_template(const std::string &exe) {
++    for (auto &t : voice_capture_templates)
++        if (exe == t.exe) return &t;
++    return nullptr;
++}
++static const char *const kProcessCaptureId = "wasapi_process_output_capture";
++
++static bool process_capture_available() {
++    const char *id = nullptr;
++    for (size_t i = 0; obs_enum_input_types(i, &id); ++i)
++        if (id && !strcmp(id, kProcessCaptureId)) return true;
++    return false;
++}
++
++// "kook.exe" -> "KOOK"; other names unchanged.
++std::string ProgramListText(const std::vector<std::string> &exes) {
++    std::string list;
++    for (auto &e : exes) {
++        std::string name = e;
++        if (auto *t = voice_capture_template(e)) name = t->label;
++        else if (e == "kaiheila.exe") name = "KOOK";
++        list += (list.empty() ? "" : "、") + name;
++    }
++    return list;
++}
++
++bool CanCaptureVoiceApp(const std::string &exe) {
++    return voice_capture_template(exe) && process_capture_available();
++}
++
++void AddSpeechFilter(obs_source_t *source) {
++    obs_data_t *settings = obs_data_create();
++    obs_data_set_bool(settings, "enabled", true);
++    obs_source_t *filter = obs_source_create_private("profanity_filter", "语音消音", settings);
++    obs_data_release(settings);
++    if (filter) {
++        obs_source_filter_add(source, filter);
++        obs_source_filter_set_order(source, filter, OBS_ORDER_MOVE_TOP);
++        obs_source_release(filter);
++    }
++    blog(LOG_INFO, "[语音消音] checklist: added filter to \"%s\"%s", obs_source_get_name(source), filter ? "" : " (failed)");
++}
++
++bool CaptureVoiceApp(const std::string &exe, std::string &message) {
++    const VoiceCaptureTemplate *t = voice_capture_template(exe);
++    if (!t) {
++        message = "不认识这个程序：" + exe;
++        return false;
++    }
++    if (!process_capture_available()) {
++        message = std::string("这个 OBS 里没有“应用程序音频采集”。请在来源列表点“+”添加能采集") + t->label +
++                  "声音的来源，再右键它 → 滤镜 → 添加“语音消音”。";
++        return false;
++    }
++    obs_source_t *scene_source = obs_frontend_get_current_scene();
++    obs_scene_t *scene = scene_source ? obs_scene_from_source(scene_source) : nullptr;
++    if (!scene) {
++        if (scene_source) obs_source_release(scene_source);
++        message = "找不到当前场景。";
++        return false;
++    }
++    // Reuse a capture of the same program from any scene rather than making a second one.
++    struct Find {
++        std::string exe;
++        obs_source_t *found = nullptr;
++    } find{exe};
++    obs_enum_sources([](void *p, obs_source_t *s) {
++        auto *f = static_cast<Find *>(p);
++        if (strcmp(obs_source_get_id(s), kProcessCaptureId) || window_exe(s) != f->exe) return true;
++        f->found = obs_source_get_ref(s);
++        return !f->found;
++    }, &find);
++    obs_source_t *source = find.found;
++    const bool created = !source;
++    if (created) {
++        std::string base = std::string(t->label) + " 语音";
++        std::string name = base;
++        for (int n = 2;; ++n) {
++            obs_source_t *other = obs_get_source_by_name(name.c_str());
++            if (!other) break;
++            obs_source_release(other);
++            name = base + " " + std::to_string(n);
++        }
++        obs_data_t *settings = obs_data_create();
++        obs_data_set_string(settings, "window", t->window);
++        obs_data_set_int(settings, "priority", 2);
++        source = obs_source_create(kProcessCaptureId, name.c_str(), settings, nullptr);
++        obs_data_release(settings);
++        if (!source) {
++            obs_source_release(scene_source);
++            message = "新建“应用程序音频采集”失败，详见 OBS 日志。";
++            return false;
++        }
++    }
++    const std::string name = obs_source_get_name(source);
++    const std::string scene_name = obs_source_get_name(scene_source);
++    obs_sceneitem_t *item = obs_scene_find_source_recursive(scene, name.c_str());
++    const bool added = !item;
++    if (item) obs_sceneitem_set_visible(item, true);
++    else obs_scene_add(scene, source);
++    obs_source_set_muted(source, false);
++    if (!has_recognizing_filter(source)) AddSpeechFilter(source);
++    blog(LOG_INFO, "[语音消音] checklist: %s capture \"%s\" (%s) %s scene \"%s\"", created ? "created" : "reused",
++         name.c_str(), exe.c_str(), added ? "added to" : "shown in", scene_name.c_str());
++    message = (created ? "已新建“" : "已使用现有的“") + name + "”（应用程序音频采集，" + t->label + "），" +
++              (added ? "加进场景“" + scene_name + "”" : "它已在场景“" + scene_name + "”里") +
++              "，并加上了“语音消音”。\n\n" + t->label +
++              "缩在右下角托盘里、没有窗口时 OBS 找不到它；采集不到声音时把它的窗口打开一次（之后可以最小化）。";
++    obs_source_release(source);
++    obs_source_release(scene_source);
++    return true;
++}
++
+ static bool is_audio_input(obs_source_t *s) {
+     uint32_t flags = obs_source_get_output_flags(s);
+     return obs_source_get_type(s) == OBS_SOURCE_TYPE_INPUT && (flags & OBS_SOURCE_AUDIO) &&
+@@ -580,6 +703,9 @@ static CompanionAudioState companion_state;
+ // problems as status-bar lines (broken = the stream has no filtered voice).
+ static bool companion_app_readable = false;
+ static std::vector<std::pair<bool, std::string>> companion_app_problems;
++// Local companion mode: other programs playing into CABLE Input, whose raw sound reaches the
++// streaming program without the filter (e.g. KOOK with its output device set to the cable).
++static std::vector<std::string> cable_other_programs;
+ // 双机 (the streaming program on another computer, fed by a capture card): OBS monitors into
+ // the capture card's playback device instead of the cable; other programs playing there.
+ static bool companion_was_remote = false;
+@@ -843,6 +969,7 @@ static void maintain_companion(const std::vector<obs_source_t *> &sources, bool
+         companion_app_problems.clear();
+         companion_app_readable = false;
+         remote_other_programs.clear();
++        cable_other_programs.clear();
+     }
+     if (remote) {
+         if (!companion_was_on || companion_tick++ % 3 == 0) {
+@@ -905,6 +1032,14 @@ static void maintain_companion(const std::vector<obs_source_t *> &sources, bool
+         if (problems != companion_app_problems)
+             for (auto &p : problems) blog(LOG_INFO, "[语音消音] streaming app: %s", p.second.c_str());
+         companion_app_problems = problems;
++        auto others = companion_state.cable_found ? OtherProgramsPlayingTo(companion_state.cable_id)
++                                                  : std::vector<std::string>();
++        if (others != cable_other_programs && !others.empty()) {
++            std::string list;
++            for (auto &o : others) list += (list.empty() ? "" : ", ") + o;
++            blog(LOG_INFO, "[语音消音] companion mode: other programs playing to CABLE Input: %s", list.c_str());
++        }
++        cable_other_programs = others;
+     }
+     if (!companion_was_on || companion_was_remote) {
+         blog(LOG_INFO, "[语音消音] companion mode on");
+@@ -1021,6 +1156,9 @@ static void maintain_companion(const std::vector<obs_source_t *> &sources, bool
+         add_warning(WARN_NOTICE, cable_notice);
+     }
+     for (auto &p : companion_app_problems) add_warning(p.first ? WARN_BROKEN : WARN_LEAK, p.second);
++    if (!cable_other_programs.empty())
++        add_warning(WARN_LEAK, "别的程序（" + ProgramListText(cable_other_programs) +
++                                   "）在往CABLE Input放声音，不经消音进入直播，请把它的输出设备改成耳机/扬声器");
+     bool confirmed = false;
+     if (GlobalConfig *cfg = GetGlobalConfig()) {
+         std::lock_guard<std::mutex> lock(cfg->mutex);
+@@ -1280,9 +1418,19 @@ static void check_audio_setup(const std::vector<obs_source_t *> &sources, int mo
+         if (!uncaptured.empty() && desktop_on)
+             bad("检测到" + uncaptured + "在使用耳机/扬声器，它的声音会经桌面音频原样进入直播 → 如果里面有其他人说话，在上面把“其他人的语音来自”选为语音软件");
+     } else if (mode == 1) {
+-        if (!voice_captured)
++        if (!voice_captured) {
++            // One-click capture for the programs it knows (KOOK); a running known program
++            // first, else KOOK (often not in a channel yet, so not detected as active).
++            std::string links;
++            for (auto &v : voice_apps)
++                if (CanCaptureVoiceApp(v.exe)) links += "\x1f" "capture:" + v.exe;
++            if (links.empty() && CanCaptureVoiceApp("kook.exe")) links = "\x1f" "capture:kook.exe";
+             bad(std::string(uncaptured.empty() ? "没有找到语音软件的采集" : "检测到" + uncaptured + "在运行，但没有单独采集它") +
+-                " → 来源列表点“+” → “应用程序音频采集”，窗口选语音软件（如KOOK），再右键它 → 滤镜 → 添加" + F);
++                (links.empty() ? " → 来源列表点“+” → “应用程序音频采集”，窗口选语音软件（如KOOK），再右键它 → 滤镜 → 添加" + F
++                               : " → 用 KOOK 的点“一键采集 KOOK”；其他语音软件：来源列表点“+” → “应用程序音频采集”，窗口选它，再右键它 → 滤镜 → 添加" + F) +
++                links);
++        }
++        lines.push_back("· 用 KOOK 时，KOOK 的输出设备选耳机或扬声器、输入设备选你的麦克风，都不要选 CABLE\x1fhelp:kook");
+         for (auto *g : games) {
+             obs_source_t *audio = game_audio(g);
+             if (audio && has_recognizing_filter(audio))
+-- 
+2.55.0.windows.5
+
